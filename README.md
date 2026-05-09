@@ -2,48 +2,69 @@
 
 **Your screen helper — ask anything about what you see, in your language.**
 
-AI Saathi is a screen-understanding AI assistant built for people who find technology confusing — especially elderly users, low-literacy users, and Indic-language speakers. It lives inside your browser and can see whatever you see. Just click and ask "ye kya hai?" (what is this?) in your language.
+AI Saathi is a screen-understanding AI assistant built for people who find technology confusing — especially elderly users, low-literacy users, and Indic-language speakers. It continuously watches your screen, silently understands what's happening, and is ready to help whenever you ask — in your language.
 
 ## How It Works
 
-1. You browse any website normally
-2. Click the AI Saathi floating button on any page
-3. A compact panel appears — choose what you need:
+### Web App
+1. Click **"Start Screen Share"** — AI Saathi starts watching your screen
+2. It auto-captures your screen every 2 seconds and silently builds context
+3. Choose what you need:
    - **Explain (समझाओ)** — What is this page? What can I do here?
    - **Simplify (आसान करो)** — Rewrite the text in simple words
    - **Scam Check (सुरक्षित है?)** — Is this safe or is it a scam?
 4. Pick your language (Hindi, English, Tamil, Bengali, Marathi)
-5. Type a question or tap the mic to speak
-6. Hit **Capture & Ask** — it grabs a screenshot of your current tab and sends it to the AI
-7. Get a short, clear answer in your language — with a "Read Aloud" button
+5. Type a question or tap the mic to speak — no need to manually capture
+6. AI Saathi answers using what it already sees on your screen
+7. If you switch to something unrelated, it asks "Do you need help with this?"
+8. Click **"Stop Sharing"** when you're done
+
+### Chrome Extension
+1. Click the AI Saathi floating button on any page
+2. Click **"Start Watching"** — it begins observing your tab
+3. Ask questions anytime — it already knows what's on your screen
+4. Click **"Stop Watching"** to stop
 
 The AI only sees the webpage content. It ignores browser chrome (tabs, address bar) and its own panel. It stays concise — 3-5 sentences, no fluff.
+
+## Key Features
+
+- **Continuous screen awareness** — Auto-captures every 2 seconds, no manual screenshots needed
+- **Smart deduplication** — OCR + text similarity comparison skips unchanged screens
+- **Silent context building** — Learns what's on screen without interrupting you
+- **Proactive help** — Notifies you when screen content changes to something unrelated
+- **Conversation memory** — Remembers your previous questions for contextual answers
+- **5 Indic languages** — Hindi, English, Tamil, Bengali, Marathi
+- **Voice input & read aloud** — Speak your question, hear the answer
 
 ## Architecture
 
 ```
-Chrome Extension (content.js)
-  → Captures current tab screenshot via chrome.tabs.captureVisibleTab()
-  → Sends screenshot + mode + language + question to backend
+Frontend (Web App / Extension)
+  → Auto-captures screen every 2 seconds
+  → Sends frames to POST /api/capture
+  → Server does OCR → compares text → skips if screen hasn't changed
+  → If changed: stores as current context
+  → Checks relevance to ongoing conversation
+  → If unrelated: pushes WebSocket notification to user
 
-Express Backend (server/)
-  → Receives request at POST /api/analyze
-  → Builds a mode-specific system prompt in the target language
-  → Sends screenshot + prompt to Google Gemini 2.5 Flash API
-  → Returns the AI response
-
-Chrome Extension (content.js)
-  → Displays response in floating panel
-  → Optional: reads it aloud via browser SpeechSynthesis
+When user asks a question (POST /api/analyze):
+  → Server uses latest captured image + conversation history
+  → Sends to Google Gemini 2.5 Flash with mode-specific prompt
+  → Returns answer in user's language
 ```
 
 ## Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
+| Web App | React 19 + Vite, WebSocket for notifications |
 | Chrome Extension | Manifest V3, content scripts, background service worker |
 | Backend | Express.js (Node.js) |
+| OCR | Tesseract.js (server-side text extraction for deduplication) |
 | AI Model | Google Gemini 2.5 Flash (multimodal — understands images) |
+| Text Similarity | Dice coefficient on word bigrams (90% threshold) |
+| Real-time | WebSocket (ws) for server-push notifications |
 | Text-to-Speech | Browser-native SpeechSynthesis API |
 | Voice Input | Browser-native SpeechRecognition API |
 
@@ -53,28 +74,37 @@ Chrome Extension (content.js)
 gemma/
 ├── extension/                # Chrome Extension
 │   ├── manifest.json         # Extension config (Manifest V3)
-│   ├── background.js         # Service worker — handles tab screenshot capture
-│   ├── content.js            # Injected into pages — floating button + panel UI
+│   ├── background.js         # Service worker — tab screenshot capture
+│   ├── content.js            # Injected UI — floating panel, auto-capture, WebSocket
 │   ├── content.css           # Styles for the injected panel
 │   ├── icon48.png            # Extension icon
 │   └── icon128.png           # Extension icon (large)
 │
 ├── server/                   # Express Backend
-│   ├── index.js              # Express server, POST /api/analyze endpoint
-│   ├── gemini.js             # Gemini API integration — sends screenshot + prompt
-│   ├── prompts.js            # System prompts per mode (explain, simplify, scam_check) × 5 languages
+│   ├── index.js              # Express server, routes (/api/capture, /api/analyze, /api/session/reset)
+│   ├── gemini.js             # Gemini API — image analysis + relevance checking
+│   ├── prompts.js            # System prompts per mode × 5 languages
+│   ├── ocr.js                # Tesseract.js wrapper for text extraction
+│   ├── similarity.js         # Dice coefficient text comparison
+│   ├── sessionStore.js       # In-memory session (last image, OCR text, conversation history)
+│   ├── contextManager.js     # Orchestrates OCR → dedup → context update → relevance check
+│   ├── websocket.js          # WebSocket server for push notifications
 │   ├── package.json
-│   └── .env                  # Your Gemini API key (not committed to git)
+│   └── .env                  # Your Gemini API key
 │
-├── client/                   # Standalone web app (alternative to extension)
+├── client/                   # Web App
 │   ├── src/
-│   │   ├── App.jsx           # Main app shell
+│   │   ├── App.jsx           # Main app — integrates capture, WebSocket, notifications
 │   │   ├── App.css           # Styles
 │   │   ├── main.jsx          # Entry point
-│   │   └── components/
-│   │       ├── ScreenCapture.jsx  # Screen sharing + frame capture
-│   │       ├── Controls.jsx       # Mode, language, text/voice input
-│   │       └── Response.jsx       # Response display + TTS
+│   │   ├── components/
+│   │   │   ├── ScreenCapture.jsx  # Screen sharing + auto-capture + start/stop controls
+│   │   │   ├── Controls.jsx       # Mode, language, auto-track toggle, text/voice input
+│   │   │   ├── Response.jsx       # Response display + TTS
+│   │   │   └── Notification.jsx   # Server-push notification banner
+│   │   └── hooks/
+│   │       ├── useAutoCapture.js  # 2-second interval frame capture
+│   │       └── useWebSocket.js    # WebSocket connection with auto-reconnect
 │   ├── index.html
 │   ├── vite.config.js
 │   └── package.json
@@ -104,51 +134,52 @@ cd server && npm install && cd ..
 ### 2. Add your API key
 
 ```bash
-# Create the server .env file
 echo "GEMINI_API_KEY=your_api_key_here" > server/.env
 echo "PORT=3001" >> server/.env
 ```
 
-Or copy the example file and edit it:
+### 3. Run the web app
 
 ```bash
-cp .env.example server/.env
-# Then open server/.env and paste your Gemini API key
+# From project root
+npm run dev
 ```
 
-### 3. Start the backend server
+This starts both the client (http://localhost:5173) and server (http://localhost:3001).
 
-```bash
-cd server
-node index.js
-```
+Open http://localhost:5173, click "Start Screen Share", and start asking questions.
 
-You should see: `AI Saathi server running on http://localhost:3001`
+### 4. Install the Chrome Extension (alternative)
 
-The server must be running for the extension to work — it's what calls the Gemini API.
-
-### 4. Install the Chrome Extension
-
-1. Open Chrome and go to `chrome://extensions/`
-2. Turn on **Developer mode** (toggle in the top right)
-3. Click **"Load unpacked"**
-4. Select the `extension/` folder from this project
-5. The AI Saathi extension icon appears in your extensions bar
-6. You'll see a permission prompt — accept it (needed to capture screenshots on any site)
-
-### 5. Use it
-
-1. Navigate to any website
-2. You'll see a blue floating button (bottom-right corner)
-3. Click it → the AI Saathi panel opens
-4. Choose mode, language, type your question
-5. Click **Capture & Ask**
+1. Start the server: `cd server && node index.js`
+2. Open Chrome → `chrome://extensions/`
+3. Turn on **Developer mode** (top right)
+4. Click **"Load unpacked"** → select the `extension/` folder
+5. Navigate to any website → click the AI Saathi floating button
+6. Click **"Start Watching"** and ask questions
 
 ## API Reference
 
+### `POST /api/capture`
+
+Auto-capture endpoint. Receives frames every 2 seconds for OCR + deduplication.
+
+```json
+{ "screenshot": "data:image/jpeg;base64,..." }
+```
+
+**Response:**
+```json
+{ "action": "skipped" | "updated" | "notify" }
+```
+
+- `skipped` — screen hasn't changed (similar to previous)
+- `updated` — context updated silently
+- `notify` — screen changed to something unrelated, notification pushed via WebSocket
+
 ### `POST /api/analyze`
 
-**Request body:**
+Ask a question about the current screen. Screenshot is optional — uses the latest auto-captured image if not provided.
 
 ```json
 {
@@ -161,29 +192,46 @@ The server must be running for the extension to work — it's what calls the Gem
 
 | Field | Required | Values | Description |
 |-------|----------|--------|-------------|
-| `screenshot` | Yes | base64 data URL | PNG screenshot of the tab |
-| `mode` | Yes | `explain`, `simplify`, `scam_check` | What kind of help the user needs |
+| `screenshot` | No | base64 data URL | Falls back to last auto-captured image |
+| `mode` | Yes | `explain`, `simplify`, `scam_check` | What kind of help |
 | `language` | Yes | `hi`, `en`, `ta`, `bn`, `mr` | Response language |
-| `question` | No | any string | User's specific question (uses mode default if empty) |
+| `question` | No | any string | User's question (mode default if empty) |
 
 **Response:**
+```json
+{ "text": "यह PhonePe का पेमेंट पेज है..." }
+```
+
+### `POST /api/session/reset`
+
+Clears session state (conversation history, cached image). Call when user stops watching.
+
+### WebSocket (`ws://localhost:3001`)
+
+Server-push notifications when screen changes to unrelated content:
 
 ```json
-{
-  "text": "यह PhonePe का पेमेंट पेज है। आप रु.500 Mummy को भेज रहे हैं। नीचे PAY बटन दबाने से पैसे चले जाएंगे।"
-}
+{ "type": "notification", "message": "Do you need help with this?" }
 ```
 
-## Running the Web App (alternative to extension)
+## How the Smart Pipeline Works
 
-The project also includes a standalone web app with screen sharing. Useful for testing without installing the extension:
-
-```bash
-# From project root
-npm run dev
 ```
+Every 2 seconds:
+  Capture screen (JPEG ~300KB)
+    → Server: OCR extract text (Tesseract.js)
+    → Compare with previous OCR text (Dice coefficient)
+    → ≥90% similar? SKIP (screen hasn't changed)
+    → Different? Store new context
+      → Active conversation? Check relevance (lightweight Gemini call, text-only)
+        → Related? Silent update
+        → Unrelated? Push "Do you need help?" notification
 
-This starts both the client (http://localhost:5173) and server (http://localhost:3001).
+When user asks:
+  → No manual capture needed
+  → Server uses latest context image + full conversation history
+  → Gemini answers with full awareness of what's on screen
+```
 
 ## Supported Languages
 
@@ -208,8 +256,6 @@ The user is unsure if something is safe. The AI checks for common scam patterns:
 
 ## Roadmap
 
-These features are planned but not yet built:
-
 - **On-device inference** — Run Gemma locally so nothing leaves the device
 - **Android app** — Native app with Accessibility Service for screen reading
 - **Guided navigation** — "Tap this button to complete the payment" (highlight elements on screen)
@@ -220,9 +266,10 @@ These features are planned but not yet built:
 ## Privacy
 
 - Screenshots are sent to the Google Gemini API for analysis. They are processed by Google's infrastructure under their API terms.
+- OCR text is processed locally on the server via Tesseract.js — not sent to any external service.
 - The AI only sees the page content — it is instructed to ignore browser UI and the tool's own panel.
-- No user data is stored on the server. No database, no logs, no analytics.
-- Cloud mode is the default for this web version. The Android version (planned) will be fully offline.
+- No user data is stored on the server beyond the active session. No database, no persistent logs, no analytics.
+- Cloud mode is the default. The Android version (planned) will be fully offline.
 
 ## License
 
