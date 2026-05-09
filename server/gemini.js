@@ -19,7 +19,7 @@ function getDefaultPrompt(mode) {
   return 'What is on this screen? Please explain.'
 }
 
-export async function analyzeScreenshot(screenshot, mode, language, question) {
+export async function analyzeScreenshot(screenshot, mode, language, question, conversationHistory = []) {
   const client = getClient()
   const systemPrompt = getSystemPrompt(mode, language)
 
@@ -28,17 +28,26 @@ export async function analyzeScreenshot(screenshot, mode, language, question) {
 
   const userText = question?.trim() || getDefaultPrompt(mode)
 
+  const contents = []
+
+  for (const entry of conversationHistory) {
+    contents.push({
+      role: entry.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: entry.text }]
+    })
+  }
+
+  contents.push({
+    role: 'user',
+    parts: [
+      { inlineData: { mimeType: 'image/png', data: base64Data } },
+      { text: userText }
+    ]
+  })
+
   const response = await client.models.generateContent({
     model: 'gemini-2.5-flash',
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: 'image/png', data: base64Data } },
-          { text: userText }
-        ]
-      }
-    ],
+    contents,
     config: {
       systemInstruction: systemPrompt,
       temperature: 0.4,
@@ -47,4 +56,26 @@ export async function analyzeScreenshot(screenshot, mode, language, question) {
   })
 
   return response.text
+}
+
+export async function checkRelevance(newOcrText, conversationSummary) {
+  const client = getClient()
+
+  const response = await client.models.generateContent({
+    model: 'gemini-2.5-flash',
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: `Conversation:\n${conversationSummary}\n\nNew screen content:\n${newOcrText}` }]
+      }
+    ],
+    config: {
+      systemInstruction: 'You are a relevance classifier. Given a conversation and new screen content, determine if they are related. Reply with exactly one word: "related" or "unrelated".',
+      temperature: 0,
+      maxOutputTokens: 10
+    }
+  })
+
+  const answer = response.text.trim().toLowerCase()
+  return answer.includes('related') && !answer.includes('unrelated')
 }

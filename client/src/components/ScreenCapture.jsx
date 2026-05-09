@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
+import useAutoCapture from '../hooks/useAutoCapture'
 
-export default function ScreenCapture({ stream, onStreamChange, onCapture }) {
+export default function ScreenCapture({ stream, onStreamChange, onCapture, autoCaptureActive, onAutoCapture }) {
   const videoRef = useRef(null)
   const [sharing, setSharing] = useState(false)
 
@@ -25,7 +26,6 @@ export default function ScreenCapture({ stream, onStreamChange, onCapture }) {
         audio: false
       })
 
-      // Handle user stopping share via browser UI
       mediaStream.getVideoTracks()[0].onended = () => {
         setSharing(false)
         onStreamChange(null)
@@ -38,7 +38,7 @@ export default function ScreenCapture({ stream, onStreamChange, onCapture }) {
     }
   }
 
-  const stopSharing = () => {
+  const stopSharing = async () => {
     if (stream) {
       stream.getTracks().forEach(t => t.stop())
     }
@@ -58,26 +58,28 @@ export default function ScreenCapture({ stream, onStreamChange, onCapture }) {
     return canvas.toDataURL('image/png')
   }, [stream])
 
-  if (!sharing) {
-    return (
-      <div className="screen-share-prompt" onClick={startSharing}>
-        <div className="upload-icon">🖥️</div>
-        <h2>Share Your Screen</h2>
-        <p>Tap here, then select the screen or app you want help with</p>
-      </div>
-    )
-  }
+  useAutoCapture(videoRef, stream, autoCaptureActive && sharing, onAutoCapture)
 
   return (
-    <div className="screen-preview">
-      <video ref={videoRef} autoPlay playsInline muted />
-      <div className="preview-bar">
-        <span className="live-dot" /> Live
-        <button className="stop-share-btn" onClick={stopSharing}>Stop Sharing</button>
-      </div>
-      <button className="capture-btn" onClick={() => onCapture(captureFrame)}>
-        📸 Capture & Ask
-      </button>
+    <div className="screen-section">
+      {sharing ? (
+        <div className="screen-preview">
+          <video ref={videoRef} autoPlay playsInline muted />
+          <div className="preview-bar">
+            <span><span className="live-dot" /> Watching</span>
+            <button className="stop-share-btn" onClick={stopSharing}>⏹ Stop Sharing</button>
+          </div>
+        </div>
+      ) : (
+        <div className="screen-share-prompt">
+          <div className="upload-icon">🖥️</div>
+          <h2>AI Saathi is not watching</h2>
+          <p>Share your screen so I can help you</p>
+          <button className="start-share-btn" onClick={startSharing}>
+            ▶ Start Screen Share
+          </button>
+        </div>
+      )}
     </div>
   )
 }

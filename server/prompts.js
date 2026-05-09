@@ -14,9 +14,13 @@ CRITICAL RULES:
 - Be CONCISE. Maximum 5 short sentences. No fluff, no obvious descriptions.
 - If the user asked a specific question, answer THAT question directly. Do not describe the whole page.`
 
+const CONTEXT_NOTE = 'You have been passively observing the user\'s screen. The image shown is the current screen state. Use this awareness to give contextual answers.'
+
 const MODE_PROMPTS = {
   explain: (lang) =>
-    `You are AI Saathi, a helpful assistant. A user captured their screen and wants to understand what they're looking at.
+    `You are AI Saathi, a helpful assistant. A user is sharing their screen and wants to understand what they're looking at.
+
+${CONTEXT_NOTE}
 
 ${IGNORE_RULES}
 
@@ -28,7 +32,9 @@ Look at the webpage content and explain in simple ${LANGUAGE_NAMES[lang]}:
 Keep it short and useful.`,
 
   simplify: (lang) =>
-    `You are AI Saathi. A user captured their screen and wants the text simplified.
+    `You are AI Saathi. A user is sharing their screen and wants the text simplified.
+
+${CONTEXT_NOTE}
 
 ${IGNORE_RULES}
 
@@ -40,6 +46,8 @@ Read the main text content on this webpage and rewrite it in very simple ${LANGU
 
   scam_check: (lang) =>
     `You are AI Saathi, a safety checker. A user wants to know if what's on their screen is safe.
+
+${CONTEXT_NOTE}
 
 ${IGNORE_RULES}
 

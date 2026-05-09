@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef } from 'react'
 
 const MODES = [
   { id: 'explain', label: 'Explain', labelHi: 'समझाओ', icon: '💡' },
@@ -14,7 +14,7 @@ const LANGUAGES = [
   { id: 'mr', label: 'मराठी', flag: '🇮🇳' }
 ]
 
-export default function Controls({ mode, onModeChange, language, onLanguageChange, question, onQuestionChange, onSubmit, disabled }) {
+export default function Controls({ mode, onModeChange, language, onLanguageChange, question, onQuestionChange, onSubmit, disabled, autoCapture, onAutoCaptureChange }) {
   const [listening, setListening] = useState(false)
   const recognitionRef = useRef(null)
 
@@ -54,6 +54,18 @@ export default function Controls({ mode, onModeChange, language, onLanguageChang
 
   return (
     <div className="controls">
+      <div className="auto-capture-toggle">
+        <label className="toggle-label">
+          <input
+            type="checkbox"
+            checked={autoCapture}
+            onChange={(e) => onAutoCaptureChange(e.target.checked)}
+          />
+          <span className="toggle-text">Auto-track screen</span>
+          {autoCapture && <span className="live-dot" />}
+        </label>
+      </div>
+
       <form className="question-bar" onSubmit={handleSubmit}>
         <input
           type="text"
