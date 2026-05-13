@@ -1,7 +1,7 @@
 import { extractText } from './ocr.js'
 import { isSimilarEnough } from './similarity.js'
 import { getSession, updateSession, getConversationSummary } from './sessionStore.js'
-import { checkRelevance } from './gemini.js'
+import { checkRelevance, generateSuggestion } from './gemini.js'
 
 const RELEVANCE_COOLDOWN_MS = 10000
 const OCR_TEXT_LIMIT = 2000
@@ -38,7 +38,12 @@ export async function processIncomingCapture(base64Image) {
     const relevant = await checkRelevance(ocrText, conversationSummary)
 
     if (!relevant) {
-      return { action: 'notify', message: 'Do you need help with this?' }
+      try {
+        const suggestion = await generateSuggestion(ocrText)
+        return { action: 'notify', message: suggestion }
+      } catch {
+        return { action: 'notify', message: 'Do you need help with this?' }
+      }
     }
 
     return { action: 'updated', reason: 'related' }

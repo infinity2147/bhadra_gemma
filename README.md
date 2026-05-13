@@ -1,275 +1,420 @@
-# AI Saathi
+# AI Saathi — AI Saathi (आर्टिफिशियल इंटेलिजेंस साथी)
 
-**Your screen helper — ask anything about what you see, in your language.**
+**Your personal digital assistant — built with Gemma 4, powered by LangGraph, designed for Digital India.**
 
-AI Saathi is a screen-understanding AI assistant built for people who find technology confusing — especially elderly users, low-literacy users, and Indic-language speakers. It continuously watches your screen, silently understands what's happening, and is ready to help whenever you ask — in your language.
+AI Saathi helps anyone navigate the digital world — explain pages in your language, simplify complex text, detect scams, guide you step-by-step, and even fill forms safely. Built for the [Gemma 4 Hackathon](https://google.dev/gemma) (Digital Equity & Inclusivity track).
 
-## How It Works
+---
 
-### Web App
-1. Click **"Start Screen Share"** — AI Saathi starts watching your screen
-2. It auto-captures your screen every 2 seconds and silently builds context
-3. Choose what you need:
-   - **Explain (समझाओ)** — What is this page? What can I do here?
-   - **Simplify (आसान करो)** — Rewrite the text in simple words
-   - **Scam Check (सुरक्षित है?)** — Is this safe or is it a scam?
-4. Pick your language (Hindi, English, Tamil, Bengali, Marathi)
-5. Type a question or tap the mic to speak — no need to manually capture
-6. AI Saathi answers using what it already sees on your screen
-7. If you switch to something unrelated, it asks "Do you need help with this?"
-8. Click **"Stop Sharing"** when you're done
+## What It Does
 
-### Chrome Extension
-1. Click the AI Saathi floating button on any page
-2. Click **"Start Watching"** — it begins observing your tab
-3. Ask questions anytime — it already knows what's on your screen
-4. Click **"Stop Watching"** to stop
+| Feature | Hindi | What Happens |
+|---------|-------|--------------|
+| **Explain** | समझाओ | Tells you what's on the page in simple words |
+| **Simplify** | आसान करो | Rewrites complex text so a 10-year-old can understand |
+| **Scam Check** | सुरक्षित? | Detects fraud, phishing, fake KYC, lottery scams |
+| **Guide** | गाइड | Step-by-step instructions — exactly where to click |
+| **Navigate** | Search | Searches Google and navigates for you |
+| **Fill Form** | भरो | Fills forms with guardrails — never fills passwords/OTP automatically |
 
-The AI only sees the webpage content. It ignores browser chrome (tabs, address bar) and its own panel. It stays concise — 3-5 sentences, no fluff.
-
-## Key Features
-
-- **Continuous screen awareness** — Auto-captures every 2 seconds, no manual screenshots needed
-- **Smart deduplication** — OCR + text similarity comparison skips unchanged screens
-- **Silent context building** — Learns what's on screen without interrupting you
-- **Proactive help** — Notifies you when screen content changes to something unrelated
-- **Conversation memory** — Remembers your previous questions for contextual answers
-- **5 Indic languages** — Hindi, English, Tamil, Bengali, Marathi
-- **Voice input & read aloud** — Speak your question, hear the answer
+---
 
 ## Architecture
 
 ```
-Frontend (Web App / Extension)
-  → Auto-captures screen every 2 seconds
-  → Sends frames to POST /api/capture
-  → Server does OCR → compares text → skips if screen hasn't changed
-  → If changed: stores as current context
-  → Checks relevance to ongoing conversation
-  → If unrelated: pushes WebSocket notification to user
+┌──────────────────────┐       ┌─────────────────────────────────┐
+│   Mobile App (Expo)  │──────→│  Agent Service (FastAPI :8000)  │
+│   Voice-first UI     │       │  ├── LangGraph (intent routing) │
+│   WebView browser    │←──────│  ├── Guardrails (passwords etc) │
+│   Auto-speak Hindi   │       │  └── Gemma 4 31B IT            │
+└──────────────────────┘       └─────────────────────────────────┘
 
-When user asks a question (POST /api/analyze):
-  → Server uses latest captured image + conversation history
-  → Sends to Google Gemini 2.5 Flash with mode-specific prompt
-  → Returns answer in user's language
+┌──────────────────────┐       ┌─────────────────────────────────┐
+│  Web App (React)     │──────→│  Express Server (Node :3001)    │
+│  Screen share + OCR  │       │  ├── Screenshot analysis        │
+│  Chrome Extension    │←──────│  ├── Context manager            │
+│  Auto-capture 2s     │       │  └── Gemma 4 31B IT            │
+└──────────────────────┘       └─────────────────────────────────┘
 ```
+
+---
 
 ## Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
-| Web App | React 19 + Vite, WebSocket for notifications |
-| Chrome Extension | Manifest V3, content scripts, background service worker |
-| Backend | Express.js (Node.js) |
-| OCR | Tesseract.js (server-side text extraction for deduplication) |
-| AI Model | Google Gemini 2.5 Flash (multimodal — understands images) |
-| Text Similarity | Dice coefficient on word bigrams (90% threshold) |
-| Real-time | WebSocket (ws) for server-push notifications |
-| Text-to-Speech | Browser-native SpeechSynthesis API |
-| Voice Input | Browser-native SpeechRecognition API |
+| AI Model | **Gemma 4 31B IT** via Google AI Studio API |
+| Agent Framework | **LangGraph** (deterministic intent routing) |
+| Mobile App | Expo React Native + WebView |
+| Web App | React 19 + Vite |
+| Chrome Extension | Manifest V3 |
+| Agent Backend | FastAPI (Python) |
+| Web Backend | Express.js (Node.js) |
+| OCR | Tesseract.js (server-side) |
+| Voice | expo-speech (TTS), expo-speech-recognition (STT) |
+| Guardrails | LangGraph + rule-based (password/OTP/PIN never auto-filled) |
 
-## Project Structure
+---
 
-```
-gemma/
-├── extension/                # Chrome Extension
-│   ├── manifest.json         # Extension config (Manifest V3)
-│   ├── background.js         # Service worker — tab screenshot capture
-│   ├── content.js            # Injected UI — floating panel, auto-capture, WebSocket
-│   ├── content.css           # Styles for the injected panel
-│   ├── icon48.png            # Extension icon
-│   └── icon128.png           # Extension icon (large)
-│
-├── server/                   # Express Backend
-│   ├── index.js              # Express server, routes (/api/capture, /api/analyze, /api/session/reset)
-│   ├── gemini.js             # Gemini API — image analysis + relevance checking
-│   ├── prompts.js            # System prompts per mode × 5 languages
-│   ├── ocr.js                # Tesseract.js wrapper for text extraction
-│   ├── similarity.js         # Dice coefficient text comparison
-│   ├── sessionStore.js       # In-memory session (last image, OCR text, conversation history)
-│   ├── contextManager.js     # Orchestrates OCR → dedup → context update → relevance check
-│   ├── websocket.js          # WebSocket server for push notifications
-│   ├── package.json
-│   └── .env                  # Your Gemini API key
-│
-├── client/                   # Web App
-│   ├── src/
-│   │   ├── App.jsx           # Main app — integrates capture, WebSocket, notifications
-│   │   ├── App.css           # Styles
-│   │   ├── main.jsx          # Entry point
-│   │   ├── components/
-│   │   │   ├── ScreenCapture.jsx  # Screen sharing + auto-capture + start/stop controls
-│   │   │   ├── Controls.jsx       # Mode, language, auto-track toggle, text/voice input
-│   │   │   ├── Response.jsx       # Response display + TTS
-│   │   │   └── Notification.jsx   # Server-push notification banner
-│   │   └── hooks/
-│   │       ├── useAutoCapture.js  # 2-second interval frame capture
-│   │       └── useWebSocket.js    # WebSocket connection with auto-reconnect
-│   ├── index.html
-│   ├── vite.config.js
-│   └── package.json
-│
-├── package.json              # Root — runs both client and server via concurrently
-└── .env.example              # Template for environment variables
-```
+## Prerequisites
 
-## Setup
+- **Node.js** 18+ → [download](https://nodejs.org/)
+- **Python** 3.10+ → [download](https://www.python.org/downloads/)
+- **Google AI Studio API key** (free) → [get one here](https://aistudio.google.com/apikey)
+- **Expo Go** app on your phone → [iOS](https://apps.apple.com/app/expo-go/id982107779) / [Android](https://play.google.com/store/apps/details?id=host.exp.exponent)
+- **Your laptop and phone on the SAME WiFi network**
 
-### Prerequisites
+---
 
-- **Node.js** 18+ installed
-- **Google Gemini API key** — get one free at [aistudio.google.com](https://aistudio.google.com/apikey)
-- **Google Chrome** browser
+## Setup — Step by Step
 
-### 1. Clone and install
+### 1. Clone and install everything
 
 ```bash
 git clone <repo-url>
 cd gemma
+
+# Install web app + server dependencies
 npm install
 cd client && npm install && cd ..
 cd server && npm install && cd ..
+
+# Install Python agent dependencies
+cd agent
+pip install -r requirements.txt
+cd ..
 ```
 
-### 2. Add your API key
+### 2. Set up API keys
 
+**Server (.env):**
 ```bash
-echo "GEMINI_API_KEY=your_api_key_here" > server/.env
-echo "PORT=3001" >> server/.env
+cd server
+echo "GEMINI_API_KEY=your_api_key_here" > .env
+echo "PORT=3001" >> .env
+cd ..
 ```
 
-### 3. Run the web app
+**Agent (.env) — already created, just edit:**
+```bash
+# Open agent/.env and paste your API key
+# It should look like:
+# GEMINI_API_KEY=your_api_key_here
+# MODEL_NAME=gemma-4-31b-it
+# AGENT_PORT=8000
+```
+
+### 3. Find your laptop's local IP address
+
+This is critical for the mobile app to connect to your laptop.
+
+**On Mac:**
+```bash
+ipconfig getifaddr en0
+```
+This gives you something like `192.168.1.5` — that's your IP.
+
+**On Windows:**
+```cmd
+ipconfig
+```
+Look for "Wireless LAN adapter" → IPv4 Address (e.g., `192.168.1.5`).
+
+**On Linux:**
+```bash
+hostname -I
+```
+
+Write this down. You'll need it below.
+
+---
+
+## Running the Web App (Laptop only)
+
+### Option A: Web App with Screen Share
 
 ```bash
-# From project root
+# Terminal 1 — start both client and server
 npm run dev
 ```
 
-This starts both the client (http://localhost:5173) and server (http://localhost:3001).
+This starts:
+- Frontend: http://localhost:5173
+- Backend: http://localhost:3001
 
-Open http://localhost:5173, click "Start Screen Share", and start asking questions.
+1. Open http://localhost:5173 in Chrome
+2. Click **"Start Screen Share"**
+3. Pick a mode: समझाओ / आसान करो / सुरक्षित? / गाइड
+4. Type or speak your question
+5. AI Saathi responds in your chosen language
 
-### 4. Install the Chrome Extension (alternative)
+### Option B: Chrome Extension
 
-1. Start the server: `cd server && node index.js`
-2. Open Chrome → `chrome://extensions/`
-3. Turn on **Developer mode** (top right)
-4. Click **"Load unpacked"** → select the `extension/` folder
-5. Navigate to any website → click the AI Saathi floating button
+```bash
+# Terminal 1 — start server only
+cd server && node index.js
+```
+
+1. Open Chrome → go to `chrome://extensions/`
+2. Turn on **Developer mode** (top right toggle)
+3. Click **"Load unpacked"** → select the `extension/` folder
+4. Go to any website
+5. Click the AI Saathi floating button (bottom right)
 6. Click **"Start Watching"** and ask questions
+
+---
+
+## Running the Mobile App (Phone + Laptop)
+
+**Make sure your phone and laptop are on the SAME WiFi.**
+
+### Step 1: Start the Agent Service
+
+```bash
+# Terminal 1 — Python agent
+cd agent
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+You should see:
+```
+INFO:     Uvicorn running on http://0.0.0.0:8000
+```
+
+Test it works:
+```bash
+curl http://localhost:8000/health
+# Should return: {"status":"ok","service":"ai-saathi-agent"}
+```
+
+### Step 2: Start the Express Server (fallback)
+
+```bash
+# Terminal 2 — Express server
+cd server
+node index.js
+```
+
+### Step 3: Configure the mobile app with your IP
+
+Open `mobile/store/appStore.ts` and replace the IP address with yours:
+
+```typescript
+serverUrl: 'http://YOUR_IP_HERE:3001',    // e.g. http://192.168.1.5:3001
+agentUrl: 'http://YOUR_IP_HERE:8000',     // e.g. http://192.168.1.5:8000
+```
+
+**Example** — if your IP is `192.168.1.12`:
+```typescript
+serverUrl: 'http://192.168.1.12:3001',
+agentUrl: 'http://192.168.1.12:8000',
+```
+
+### Step 4: Start Expo
+
+```bash
+# Terminal 3 — Expo dev server
+cd mobile
+npx expo start
+```
+
+1. Expo shows a QR code in the terminal
+2. Open **Expo Go** on your phone
+3. **iPhone**: Point camera at QR code → tap notification
+4. **Android**: Open Expo Go → tap "Scan QR code"
+4. The app loads on your phone
+
+### Step 5: Use the mobile app
+
+1. The app opens with Google in the browser
+2. Browse to any website (type URL in the address bar)
+3. Tap a mode: समझाओ / आसान करो / सुरक्षित? / गाइड
+4. Type your question OR tap the **mic button** (blue circle)
+5. Hit send — AI Saathi responds and **speaks the answer aloud**
+6. For forms: say "form bharna hai" — the AI asks for each field safely
+
+---
+
+## Guardrails — How AI Saathi Protects You
+
+| Field Type | Examples | What AI Does |
+|------------|----------|--------------|
+| **SENSITIVE** (never fill) | Password, OTP, PIN, CVV, Credit Card, Aadhaar | Refuses to fill. Tells user "please type it yourself" |
+| **CONFIRM** (ask first) | Name, Email, Phone, Address | Asks "What should I fill?" → user confirms → then fills |
+| **NORMAL** (safe to fill) | Search boxes, dropdowns, general text fields | Fills automatically |
+| **PAYMENT buttons** | Pay, Submit, Buy, Checkout | Asks "Are you sure?" before clicking |
+
+**Scam detection** adds extra protection:
+- Blocks form submission on pages flagged as LIKELY SCAM
+- Shows red warning banner on the page
+- Tells user "DO NOT proceed" in their language
+
+---
 
 ## API Reference
 
-### `POST /api/capture`
+### Agent Service (Python, port 8000)
 
-Auto-capture endpoint. Receives frames every 2 seconds for OCR + deduplication.
+#### `POST /api/agent`
+
+Main endpoint. Sends user input + page context → LangGraph routes → Gemma 4 responds.
 
 ```json
-{ "screenshot": "data:image/jpeg;base64,..." }
+{
+  "user_input": "ye kya hai",
+  "page_text": "Login page with email and password fields...",
+  "page_url": "https://example.com/login",
+  "page_title": "Login",
+  "conversation_history": [{"role": "user", "text": "hello"}]
+}
 ```
 
 **Response:**
 ```json
-{ "action": "skipped" | "updated" | "notify" }
+{
+  "response_text": "यह एक लॉगिन पेज है...",
+  "tts_text": "यह एक लॉगिन पेज है",
+  "actions": [{"action": "show_warning", "message": "...", "severity": "high"}],
+  "guardrails": [{"action": "guardrail_block", "field_type": "password", "message": "..."}],
+  "intent": "explain",
+  "language": "hi"
+}
 ```
 
-- `skipped` — screen hasn't changed (similar to previous)
-- `updated` — context updated silently
-- `notify` — screen changed to something unrelated, notification pushed via WebSocket
+#### `POST /api/execute-confirmed`
 
-### `POST /api/analyze`
+Execute a guardrail-protected action after user says "yes".
 
-Ask a question about the current screen. Screenshot is optional — uses the latest auto-captured image if not provided.
+```json
+{"action": {"action": "confirm_fill", "selector": "#name", "value": "Rahul", "field_type": "name"}}
+```
+
+#### `GET /health`
+
+Returns `{"status": "ok", "service": "ai-saathi-agent"}`
+
+### Express Server (Node, port 3001)
+
+#### `POST /api/analyze`
+
+Analyze a screenshot or page text. Used by web app and extension.
 
 ```json
 {
   "screenshot": "data:image/png;base64,...",
+  "pageText": "Page content...",
   "mode": "explain",
   "language": "hi",
   "question": "ye kya hai?"
 }
 ```
 
-| Field | Required | Values | Description |
-|-------|----------|--------|-------------|
-| `screenshot` | No | base64 data URL | Falls back to last auto-captured image |
-| `mode` | Yes | `explain`, `simplify`, `scam_check` | What kind of help |
-| `language` | Yes | `hi`, `en`, `ta`, `bn`, `mr` | Response language |
-| `question` | No | any string | User's question (mode default if empty) |
+#### `POST /api/capture`
 
-**Response:**
-```json
-{ "text": "यह PhonePe का पेमेंट पेज है..." }
-```
+Auto-capture endpoint for screen share (every 2 seconds).
 
-### `POST /api/session/reset`
+#### `POST /api/session/reset`
 
-Clears session state (conversation history, cached image). Call when user stops watching.
+Clear conversation history and cached context.
 
-### WebSocket (`ws://localhost:3001`)
+---
 
-Server-push notifications when screen changes to unrelated content:
-
-```json
-{ "type": "notification", "message": "Do you need help with this?" }
-```
-
-## How the Smart Pipeline Works
+## Project Structure
 
 ```
-Every 2 seconds:
-  Capture screen (JPEG ~300KB)
-    → Server: OCR extract text (Tesseract.js)
-    → Compare with previous OCR text (Dice coefficient)
-    → ≥90% similar? SKIP (screen hasn't changed)
-    → Different? Store new context
-      → Active conversation? Check relevance (lightweight Gemini call, text-only)
-        → Related? Silent update
-        → Unrelated? Push "Do you need help?" notification
-
-When user asks:
-  → No manual capture needed
-  → Server uses latest context image + full conversation history
-  → Gemini answers with full awareness of what's on screen
+gemma/
+├── agent/                     # Python Agent Service (LangGraph + Gemma 4)
+│   ├── main.py                # FastAPI server, /api/agent endpoint
+│   ├── graph.py               # LangGraph StateGraph — intent routing
+│   ├── tools.py               # LangChain tools with guardrails
+│   ├── prompts.py             # System prompts per mode × language
+│   ├── config.py              # Model name, guardrail constants
+│   ├── requirements.txt       # Python dependencies
+│   └── .env                   # API key + model config
+│
+├── mobile/                    # Expo React Native App
+│   ├── app/
+│   │   └── index.tsx          # Main screen — WebView + mic + guardrails
+│   ├── hooks/
+│   │   ├── useAnalysis.ts     # Agent service calls + fallback
+│   │   └── useVoiceInput.ts   # Voice input + TTS
+│   ├── store/
+│   │   └── appStore.ts        # Zustand state (agent, guardrails, voice)
+│   ├── utils/
+│   │   └── injectScripts.ts   # WebView JS injection (fill, click, warn)
+│   └── constants/
+│       └── theme.ts           # Colors
+│
+├── server/                    # Express Backend (Web App + Extension)
+│   ├── index.js               # Express routes
+│   ├── gemini.js              # Gemma 4 API calls
+│   ├── prompts.js             # System prompts
+│   ├── contextManager.js      # OCR → dedup → context
+│   ├── ocr.js                 # Tesseract.js wrapper
+│   ├── similarity.js          # Dice coefficient
+│   ├── sessionStore.js        # In-memory session
+│   ├── websocket.js           # WebSocket notifications
+│   └── .env                   # API key
+│
+├── client/                    # React Web App
+│   ├── src/
+│   │   ├── App.jsx            # Main app
+│   │   └── components/        # ScreenCapture, Controls, Response, etc.
+│   └── dist/                  # Built static files
+│
+├── extension/                 # Chrome Extension
+│   ├── manifest.json          # Manifest V3
+│   ├── background.js          # Screenshot capture
+│   ├── content.js             # Injected panel
+│   └── content.css            # Panel styles
+│
+└── package.json               # Root — runs client + server via concurrently
 ```
+
+---
 
 ## Supported Languages
 
-| Code | Language | Example Use |
-|------|----------|-------------|
-| `hi` | Hindi (हिन्दी) | "यह स्क्रीन क्या है?" |
-| `en` | English | "What is this page about?" |
-| `ta` | Tamil (தமிழ்) | "இந்த பக்கம் என்ன?" |
-| `bn` | Bengali (বাংলা) | "এই পৃষ্ঠাটি কী?" |
-| `mr` | Marathi (मराठी) | "हे पान काय आहे?" |
+| Code | Language | Example |
+|------|----------|---------|
+| `hi` | Hindi (हिन्दी) | "यह क्या है?" |
+| `en` | English | "What is this page?" |
+| `ta` | Tamil (தமிழ்) | "இது என்ன?" |
+| `bn` | Bengali (বাংলা) | "এটা কী?" |
+| `mr` | Marathi (मराठी) | "हे काय आहे?" |
 
-## Modes Explained
+---
 
-### Explain (समझाओ)
-The user sees something they don't understand. The AI explains what the page is, what buttons do, and what actions are available — in simple words.
+## Quick Troubleshooting
 
-### Simplify (आसान करो)
-The page has complex text (legal, financial, technical). The AI rewrites it so a 10-year-old could understand. Numbers and amounts are preserved exactly.
+| Problem | Fix |
+|---------|-----|
+| Mobile can't connect | Make sure phone + laptop on **same WiFi**. Check IP in `appStore.ts` |
+| Agent service not found | Run `curl http://localhost:8000/health` — if it fails, restart the agent |
+| Model not found error | Make sure your API key works at [aistudio.google.com](https://aistudio.google.com) |
+| `pip install` fails | Try `pip install -r requirements.txt --upgrade` |
+| Expo QR code not loading | Run `npx expo start --tunnel` instead of `npx expo start` |
+| "Processing" stuck on mobile | Kill and restart the agent service |
 
-### Scam Check (सुरक्षित है?)
-The user is unsure if something is safe. The AI checks for common scam patterns: urgency language, requests for money/PIN/OTP, suspicious links, impersonation. Returns a clear verdict: **SAFE / CAUTION / LIKELY SCAM** with a short explanation.
-
-## Roadmap
-
-- **On-device inference** — Run Gemma locally so nothing leaves the device
-- **Android app** — Native app with Accessibility Service for screen reading
-- **Guided navigation** — "Tap this button to complete the payment" (highlight elements on screen)
-- **Fine-tuned adapters** — LoRA adapters for better Indic language simplification and scam detection
-- **Voice-only mode** — Hands-free: just speak, no clicking
-- **More languages** — Gujarati, Telugu, Kannada, Urdu, etc.
+---
 
 ## Privacy
 
-- Screenshots are sent to the Google Gemini API for analysis. They are processed by Google's infrastructure under their API terms.
-- OCR text is processed locally on the server via Tesseract.js — not sent to any external service.
-- The AI only sees the page content — it is instructed to ignore browser UI and the tool's own panel.
-- No user data is stored on the server beyond the active session. No database, no persistent logs, no analytics.
-- Cloud mode is the default. The Android version (planned) will be fully offline.
+- Screenshots are sent to Google AI Studio API (Gemma 4) for analysis
+- OCR text is processed locally via Tesseract.js — not sent externally
+- AI only sees page content — ignores browser UI and its own panel
+- No data stored beyond the active session — no database, no logs, no analytics
+- Guardrails ensure passwords, OTPs, and sensitive data are never auto-filled
+
+---
+
+## Built With
+
+- **Gemma 4 31B IT** — Google's latest open model via AI Studio API
+- **LangGraph** — Deterministic agent orchestration with state management
+- **LangChain** — Tool calling and message management
+
+---
 
 ## License
 

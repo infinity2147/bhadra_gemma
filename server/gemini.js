@@ -3,6 +3,8 @@ import { getSystemPrompt } from './prompts.js'
 
 let genAI = null
 
+const ANNOTATION_MARKER = '---ANNOTATIONS---'
+
 function getClient() {
   if (!genAI) {
     if (!process.env.GEMINI_API_KEY) {
@@ -13,23 +15,34 @@ function getClient() {
   return genAI
 }
 
-function getDefaultPrompt(mode) {
-  if (mode === 'scam_check') return 'Is this safe? Please check for scams.'
-  if (mode === 'simplify') return 'Please simplify the text on this screen.'
-  return 'What is on this screen? Please explain.'
+export function parseAnnotations(rawText) {
+  const idx = rawText.indexOf(ANNOTATION_MARKER)
+  if (idx === -1) return { text: rawText, annotations: [] }
+
+  const text = rawText.slice(0, idx).trim()
+  const block = rawText.slice(idx + ANNOTATION_MARKER.length).trim()
+
+  try {
+    const match = block.match(/\[[\s\S]*\]/)
+    if (match) {
+      const annotations = JSON.parse(match[0])
+      if (Array.isArray(annotations)) return { text, annotations }
+    }
+  } catch {}
+
+  return { text, annotations: [] }
 }
 
-export async function analyzeScreenshot(screenshot, mode, language, question, conversationHistory = []) {
-  const client = getClient()
-  const systemPrompt = getSystemPrompt(mode, language)
-
-  const base64Match = screenshot.match(/^data:image\/[^;]+;base64,(.+)$/)
-  const base64Data = base64Match ? base64Match[1] : screenshot
-
-  const userText = question?.trim() || getDefaultPrompt(mode)
+function buildContents(screenshot, question, mode, conversationHistory, pageText) {
+  const defaults = {
+    explain: 'What is on this screen? Please explain.',
+    simplify: 'Please simplify the text on this screen.',
+    scam_check: 'Is this safe? Please check for scams.',
+    guide: 'Guide me step by step on how to use this page.'
+  }
+  const userText = question?.trim() || defaults[mode] || defaults.explain
 
   const contents = []
-
   for (const entry of conversationHistory) {
     contents.push({
       role: entry.role === 'assistant' ? 'model' : 'user',
@@ -37,16 +50,30 @@ export async function analyzeScreenshot(screenshot, mode, language, question, co
     })
   }
 
-  contents.push({
-    role: 'user',
-    parts: [
-      { inlineData: { mimeType: 'image/png', data: base64Data } },
-      { text: userText }
-    ]
-  })
+  const parts = []
+
+  // If page text provided (mobile), use text — much more accurate than OCR
+  if (pageText) {
+    parts.push({ text: `[PAGE CONTENT]\n${pageText.slice(0, 8000)}\n[/PAGE CONTENT]\n\n${userText}` })
+  } else if (screenshot) {
+    // Otherwise use screenshot (web app / extension)
+    const base64Match = screenshot.match(/^data:image\/[^;]+;base64,(.+)$/)
+    const base64Data = base64Match ? base64Match[1] : screenshot
+    parts.push({ inlineData: { mimeType: 'image/png', data: base64Data } })
+    parts.push({ text: userText })
+  }
+
+  contents.push({ role: 'user', parts })
+  return contents
+}
+
+export async function analyzeScreenshot(screenshot, mode, language, question, conversationHistory = [], pageText = null) {
+  const client = getClient()
+  const systemPrompt = getSystemPrompt(mode, language)
+  const contents = buildContents(screenshot, question, mode, conversationHistory, pageText)
 
   const response = await client.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model: 'gemma-4-31b-it',
     contents,
     config: {
       systemInstruction: systemPrompt,
@@ -55,14 +82,44 @@ export async function analyzeScreenshot(screenshot, mode, language, question, co
     }
   })
 
-  return response.text
+  return parseAnnotations(response.text)
+}
+
+export async function streamAnalyzeScreenshot(screenshot, mode, language, question, conversationHistory, onEvent, pageText = null) {
+  const client = getClient()
+  const systemPrompt = getSystemPrompt(mode, language)
+  const contents = buildContents(screenshot, question, mode, conversationHistory, pageText)
+
+  const response = await client.models.generateContentStream({
+    model: 'gemma-4-31b-it',
+    contents,
+    config: {
+      systemInstruction: systemPrompt,
+      temperature: 0.4,
+      maxOutputTokens: 1024
+    }
+  })
+
+  let fullText = ''
+  for await (const chunk of response) {
+    const token = chunk.text || ''
+    fullText += token
+    onEvent({ type: 'token', text: token })
+  }
+
+  const { text, annotations } = parseAnnotations(fullText)
+  if (annotations.length > 0) {
+    onEvent({ type: 'annotations', annotations })
+  }
+  onEvent({ type: 'done', text })
+  return text
 }
 
 export async function checkRelevance(newOcrText, conversationSummary) {
   const client = getClient()
 
   const response = await client.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model: 'gemma-4-31b-it',
     contents: [
       {
         role: 'user',
@@ -78,4 +135,23 @@ export async function checkRelevance(newOcrText, conversationSummary) {
 
   const answer = response.text.trim().toLowerCase()
   return answer.includes('related') && !answer.includes('unrelated')
+}
+
+export async function generateSuggestion(ocrText) {
+  const client = getClient()
+
+  const response = await client.models.generateContent({
+    model: 'gemma-4-31b-it',
+    contents: [{
+      role: 'user',
+      parts: [{ text: `Screen content:\n${ocrText.slice(0, 1000)}` }]
+    }],
+    config: {
+      systemInstruction: 'Identify what this web page is and suggest a very short helpful action. Reply in one short sentence like: "I see a login page — need help signing in?" or "I see a shopping cart — want me to check if it\'s safe?" or "I see a form — need help filling it?". Keep it under 20 words. Be specific about what you see.',
+      temperature: 0.3,
+      maxOutputTokens: 60
+    }
+  })
+
+  return response.text.trim()
 }
